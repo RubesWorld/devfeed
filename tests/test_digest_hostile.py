@@ -233,7 +233,7 @@ class Window(unittest.TestCase):
         out = os.path.join(d.name, "feed.json")
         first_fetch = []
 
-        def fetch_repo(repo, since):
+        def fetch_repo(repo, since, auto_label=None):
             if not first_fetch:
                 first_fetch.append(datetime.now(timezone.utc).replace(microsecond=0))
             time.sleep(1.1)

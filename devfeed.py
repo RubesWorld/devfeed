@@ -60,6 +60,7 @@ DEFAULTS = {
     "hide": [],
     "ignore_branches": [],
     "board": None,
+    "auto_label": None,
     "repos": [],
 }
 
@@ -113,7 +114,13 @@ def utc_cutoff(days):
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def fetch_repo(repo, since):
+def auto_name(auto_label):
+    """The configured auto label, or None when unset, empty or not a string."""
+    return auto_label if isinstance(auto_label, str) and auto_label else None
+
+
+def fetch_repo(repo, since, auto_label=None):
+    auto_label = auto_name(auto_label)
     # A freshly created repo has no commits, and GitHub says so with a 409.
     # Raising here would fail the whole run and freeze every other repo's feed.
     try:
@@ -133,13 +140,18 @@ def fetch_repo(repo, since):
             continue
         merged_prs.add(pr["number"])
         merged_titles.add(pr["title"].strip())
-        merges.append({
+        merge = {
             "type": "merge",
             "title": pr["title"],
             "ref": f"#{pr['number']}",
             "ts": ts,
             "url": pr["html_url"],
-        })
+        }
+        labels = pr.get("labels")
+        if auto_label and isinstance(labels, list) and any(
+                isinstance(l, dict) and l.get("name") == auto_label for l in labels):
+            merge["auto"] = True
+        merges.append(merge)
 
     pushes = []
     commit_ts = []
@@ -279,7 +291,7 @@ query($owner: String!, $number: Int!, $after: String) {
 """
 
 
-def fetch_board(board):
+def fetch_board(board, auto_label=None):
     """A GitHub Projects board: every card not Done, plus cards Done in the last
     week. `since` is when the card moved into its current column, which is what
     "moved since you last looked" and "stuck in progress" are measured from."""
@@ -303,6 +315,7 @@ def fetch_board(board):
     done = board.get("done_column", "Done")
     attention = board.get("attention_label", "needs-human")
     hidden_labels = set(board.get("hide_labels", []))
+    auto_label = auto_name(auto_label)
     columns = [o["name"] for o in (project.get("field") or {}).get("options", [])
                if o["name"] != done]
     cutoff = utc_cutoff(BOARD_DONE_DAYS)
@@ -321,7 +334,7 @@ def fetch_board(board):
         touches = parse_paths(section(body, nu.get("touches_heading", "Touches")))
         listed = bool(touches)
         touches = touches or mentioned_paths(body)
-        cards.append({
+        card = {
             "title": c["title"].strip(),
             "url": c["url"],
             "item": item["id"],      # the board item, for POST /api/advance
@@ -331,10 +344,12 @@ def fetch_board(board):
             "since": since,
             "closed": c["state"] != "OPEN",
             "needs_human": any(l["name"] == attention for l in labels),
-            # The card's own labels, in GitHub's colours. The attention label
-            # is shown as "needs you" instead, so it isn't repeated here.
+            # The card's own labels, in GitHub's colours. The attention and auto
+            # labels are shown as "needs you" / "auto" instead, so they aren't
+            # repeated here.
             "labels": [{"name": l["name"], "color": l["color"]} for l in labels
-                       if l["name"] != attention and l["name"] not in hidden_labels],
+                       if l["name"] != attention and l["name"] != auto_label
+                       and l["name"] not in hidden_labels],
             # From the issue body, for next_up(): which cards this one builds on,
             # and which files it changes.
             "depends_on": parse_refs(section(body, nu.get("depends_heading", "Depends on")), repo),
@@ -343,7 +358,10 @@ def fetch_board(board):
             "held": any(l["name"] == attention or held_label(l["name"], nu) for l in labels),
             "size": next((l["name"][len(nu.get("size_prefix", "size:")):] for l in labels
                           if l["name"].startswith(nu.get("size_prefix", "size:"))), None),
-        })
+        }
+        if auto_label and any(l["name"] == auto_label for l in labels):
+            card["auto"] = True
+        cards.append(card)
     return {
         "title": board.get("title") or project["title"],
         "url": project["url"],
@@ -560,7 +578,7 @@ def collect(cfg):
 
     repos_out = []
     for r in discover(cfg):
-        items, commit_ts = fetch_repo(r["repo"], since)
+        items, commit_ts = fetch_repo(r["repo"], since, cfg.get("auto_label"))
         open_prs, branches = fetch_open_work(r["repo"], ignored)
         repos_out.append({
             "repo": r["repo"],
@@ -580,7 +598,7 @@ def collect(cfg):
         "spark_days": cfg["spark_days"],
         "days": cfg["days"],
         "repos": repos_out,
-        "board": fetch_board(cfg["board"]) if cfg.get("board") else None,
+        "board": fetch_board(cfg["board"], cfg.get("auto_label")) if cfg.get("board") else None,
     }
     if feed["board"]:
         feed["next_up"] = next_up(feed["board"], cfg["board"])
@@ -604,6 +622,10 @@ def collect_safely(cfg):
         return False
 
 
+DEMO_AUTO_LABEL = "factory:auto"
+DEMO_AUTO_MERGES = {("acme/storefront", "#142"), ("acme/storefront", "#141")}
+
+
 def demo_feed():
     """A made-up feed with timestamps relative to now, for trying the page
     (and taking screenshots) without a GitHub account."""
@@ -620,6 +642,7 @@ def demo_feed():
         ("acme/storefront", "Storefront", 1, [
             ("merge", "Checkout: remember the last shipping address", "#142", 2),
             ("push", "Tighten the cart drawer on small screens", "a1c9e02", 5),
+            ("merge", "Order confirmation emails in plain text", "#141", 6),
             ("merge", "Stripe webhooks retry with backoff", "#139", 26),
             ("push", "Seed data for the holiday collection", "77de1b4", 50),
         ], [("Product reviews with photos", "#145", 30, "PENDING", None)],
@@ -641,6 +664,9 @@ def demo_feed():
     repos = []
     for repo, display, slot, items, prs, branches in projects:
         its = [item(k, t, r, h, repo) for k, t, r, h in items]
+        for it in its:
+            if (repo, it["ref"]) in DEMO_AUTO_MERGES:
+                it["auto"] = True
         open_prs = [{"title": t, "ref": r, "url": f"https://github.com/{repo}/pull/{r[1:]}",
                      "branch": "feat/" + r[1:], "draft": False, "opened": ago(h), "ts": ago(h / 2),
                      "review": rv, "checks": ck} for t, r, h, ck, rv in prs]
@@ -662,7 +688,7 @@ def demo_feed():
     }
     cards = [
         ("Gift cards at checkout", "acme/storefront", "#150", "In Progress", 90, False,
-         [feature, ("size:m", grey), ("payments", "fbca04")]),
+         [feature, ("size:m", grey), ("payments", "fbca04"), (DEMO_AUTO_LABEL, "0e8a16")]),
         ("Saved payment methods", "acme/storefront", "#151", "Ready", 20, False,
          [feature, ("size:s", grey), ("payments", "fbca04")]),
         ("One-click reorder", "acme/storefront", "#152", "Inbox", 60, False, [feature]),
@@ -685,7 +711,10 @@ def demo_feed():
                         "item": f"demo-{r.split('/')[1]}-{n[1:]}",
                         "ref": n, "status": st, "since": ago(h), "closed": st == "Done",
                         "needs_human": nh,
-                        "labels": [{"name": ln, "color": lc} for ln, lc in labels],
+                        # Like fetch_board: the auto label becomes the badge, not a chip.
+                        "labels": [{"name": ln, "color": lc} for ln, lc in labels
+                                   if ln != DEMO_AUTO_LABEL],
+                        **({"auto": True} if any(ln == DEMO_AUTO_LABEL for ln, _ in labels) else {}),
                         "depends_on": structure.get(n, ([], []))[0],
                         "touches": structure.get(n, ([], []))[1],
                         "touches_listed": n in structure, "held": nh,
@@ -700,6 +729,7 @@ DIGEST_WAITING = 5        # waiting items shown per repo
 DIGEST_AWAY = 10          # "while you were away" items shown per repo
 DIGEST_REPOS = 15
 DIGEST_AWAY_TOTAL = 25    # "while you were away" lines across all repos
+DIGEST_AUTO_REFS = 10     # refs listed on a repo's auto-merged line
 
 
 def parse_ts(s):
@@ -748,16 +778,30 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
             blocks[name] = {"repo": r, "waiting": [], "away": []}
         return blocks[name]
 
+    def head(r):
+        return {"repo": r["repo"], "display": r["display"], "slot": r.get("slot") or SLOTS,
+                "url": f"https://github.com/{r['repo']}"}
+
     counts = {"merge": 0, "pr": 0, "move": 0}
     for r in feed["repos"]:
         b = block(r["repo"])
+        autos = []
         for p in r["open_prs"]:
             if not p["draft"]:
                 b["waiting"].append(row(pr_verb(p), p["ref"], p["title"], p["url"]))
         for i in r["items"]:
             if i["type"] == "merge" and in_window(i["ts"]):
-                b["away"].append((i["ts"], row("merged", i["ref"], i["title"], i["url"])))
                 counts["merge"] += 1
+                if i.get("auto") is True:
+                    autos.append((i["ts"], {"ref": i["ref"], "url": i["url"]}))
+                else:
+                    b["away"].append((i["ts"], row("merged", i["ref"], i["title"], i["url"])))
+        if autos:
+            # One line per repo: the newest auto merge sets where it sorts.
+            autos.sort(key=lambda a: a[0], reverse=True)
+            b["away"].append((autos[0][0], {
+                "kind": "auto", "refs": [a[1] for a in autos[:DIGEST_AUTO_REFS]],
+                "more": max(len(autos) - DIGEST_AUTO_REFS, 0)}))
         for p in r["open_prs"]:
             if in_window(p.get("opened")):
                 b["away"].append((p["opened"], row("new PR", p["ref"], p["title"], p["url"])))
@@ -777,6 +821,7 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
         "day": day, "since": local_time(since), "stale_hours": stale_hours,
         "waiting_total": waiting_total, "summary": None,
         "repos": [], "more_repos": 0, "quiet": [], "more_quiet": 0, "away": [],
+        "auto": [], "more_auto": 0,
     }
     if not waiting_total:
         if any(counts.values()):
@@ -786,14 +831,15 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
             model["summary"] = f"Nothing needs you. Since {model['since']}: {', '.join(parts)}."
         else:
             model["summary"] = f"Nothing needs you, and nothing changed since {model['since']}."
+        # The all-clear email lists only what handled itself: one line per repo.
+        grouped = [(e_ts, b, e) for b in blocks.values() for e_ts, e in b["away"] if e["kind"] == "auto"]
+        grouped.sort(key=lambda g: g[0], reverse=True)
+        model["auto"] = [{**head(b["repo"]), "event": e} for _, b, e in grouped[:DIGEST_AWAY_TOTAL]]
+        model["more_auto"] = max(len(grouped) - DIGEST_AWAY_TOTAL, 0)
         return model
 
     def recent(b):
         return b["repo"]["last_activity"] or ""
-
-    def head(r):
-        return {"repo": r["repo"], "display": r["display"], "slot": r.get("slot") or SLOTS,
-                "url": f"https://github.com/{r['repo']}"}
 
     active = [b for b in blocks.values() if b["waiting"]
               or (b["repo"]["last_activity"] and parse_ts(b["repo"]["last_activity"]) >= active_cutoff)]
@@ -836,6 +882,9 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
 
 
 def away_text(e):
+    if e["kind"] == "auto":
+        more = f" +{e['more']} more" if e["more"] else ""
+        return f"auto-merged {', '.join(r['ref'] for r in e['refs'])}{more}"
     if e["kind"] == "moved":
         return f"{e['ref']} → {e['title']}"
     return f"{e['kind']} {e['ref']} {e['title']}"
@@ -851,7 +900,11 @@ def render_digest(feed, since, now, active_days=7, stale_hours=None):
     lines = [f"Couldn't refresh from GitHub; this is {stale_hours}h old."] \
         if stale_hours is not None else []
     if m["summary"]:
-        return m["subject"], "\n".join(lines + [m["summary"]]) + "\n"
+        lines.append(m["summary"])
+        lines += [f"{a['display']} · {away_text(a['event'])}" for a in m["auto"]]
+        if m["more_auto"]:
+            lines.append(f"+{m['more_auto']} more in other repos")
+        return m["subject"], "\n".join(lines) + "\n"
     if lines:
         lines.append("")
     for r in m["repos"]:
@@ -896,7 +949,8 @@ MONO = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace"
 CHIP_MONO = "'IBM Plex Mono',Menlo,monospace"   # short: chips repeat on every row
 TAGS = {"review": ("review", NEW), "fix": ("fix", CRITICAL), "merge": ("merge", GOOD),
         "issue": ("needs you", WARN), "build": ("build next", MUTED),
-        "merged": ("merged", GOOD), "new PR": ("new PR", NEW), "moved": ("moved", MUTED)}
+        "merged": ("merged", GOOD), "new PR": ("new PR", NEW), "moved": ("moved", MUTED),
+        "auto": ("auto-merged", INK2)}
 TABLE = 'width="100%" cellpadding="0" cellspacing="0" role="presentation"'
 
 
@@ -995,12 +1049,28 @@ def render_digest_html(feed, since, now, active_days=7, stale_hours=None, page_u
         add(section("Also active"))
         add(f'<tr><td style="padding:0 0 12px;font-size:14px;color:{INK2}">{names}{more}</td></tr>')
 
+    def auto_line(a, e):
+        name = f'<b>{link(a["display"], a["url"], slot_color(a["slot"]))}</b>'
+        refs = ", ".join(link(r["ref"], r["url"], INK2) for r in e["refs"])
+        more = f' <span style="color:{MUTED}">+{e["more"]} more</span>' if e["more"] else ""
+        return f"{name} {tag('auto')} {refs}{more}"
+
+    if m["summary"] and m["auto"]:
+        add(section("Auto-merged"))
+        lines = [auto_line(a, a["event"]) for a in m["auto"]]
+        if m["more_auto"]:
+            lines.append(f'<span style="color:{MUTED}">+{m["more_auto"]} more in other repos</span>')
+        add("".join(f'<tr><td style="padding:4px 0;font-size:13px;color:{INK2}">{x}</td></tr>' for x in lines))
+
     if not m["summary"]:
         add(section(f"While you were away · since {escape(m['since'])}"))
         lines = []
         for a in m["away"]:
             name = f'<b>{link(a["display"], a["url"], slot_color(a["slot"]))}</b>'
             for e in a["events"]:
+                if e["kind"] == "auto":
+                    lines.append(auto_line(a, e))
+                    continue
                 text = f"{e['ref']} → {e['title']}" if e["kind"] == "moved" else f"{e['ref']} {e['title']}"
                 lines.append(f"{name} {tag(e['kind'])} {link(text, e['url'], INK2)}")
             if a["more"]:

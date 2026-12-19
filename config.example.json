@@ -9,6 +9,7 @@
   "hide": [],
   "ignore_branches": [],
   "board": null,
+  "auto_label": null,
   "digest": {
     "to": "you@example.com",
     "active_days": 7,
