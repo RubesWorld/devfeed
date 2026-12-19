@@ -147,7 +147,9 @@ def fetch_repo(repo, since, auto_label=None):
             "ts": ts,
             "url": pr["html_url"],
         }
-        if auto_label and any(l.get("name") == auto_label for l in pr.get("labels") or []):
+        labels = pr.get("labels")
+        if auto_label and isinstance(labels, list) and any(
+                isinstance(l, dict) and l.get("name") == auto_label for l in labels):
             merge["auto"] = True
         merges.append(merge)
 
@@ -948,7 +950,7 @@ CHIP_MONO = "'IBM Plex Mono',Menlo,monospace"   # short: chips repeat on every r
 TAGS = {"review": ("review", NEW), "fix": ("fix", CRITICAL), "merge": ("merge", GOOD),
         "issue": ("needs you", WARN), "build": ("build next", MUTED),
         "merged": ("merged", GOOD), "new PR": ("new PR", NEW), "moved": ("moved", MUTED),
-        "auto": ("auto-merged", GOOD)}
+        "auto": ("auto-merged", INK2)}
 TABLE = 'width="100%" cellpadding="0" cellspacing="0" role="presentation"'
 
 
