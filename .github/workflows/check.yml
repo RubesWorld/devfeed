@@ -34,6 +34,8 @@ jobs:
           python devfeed.py demo --port 8399 &
           for i in $(seq 1 20); do curl -sf http://127.0.0.1:8399/ > /dev/null && break; sleep 0.5; done
           curl -sf -D - -o /dev/null http://127.0.0.1:8399/index.html | grep -i "cache-control: no-cache"
+          curl -sf http://127.0.0.1:8399/manifest.json | python -c "import json, sys; assert json.load(sys.stdin)['display'] == 'standalone'"
+          curl -sf -o /dev/null http://127.0.0.1:8399/icon-192.png
           curl -sf http://127.0.0.1:8399/feed.json | python -c "import json, sys; f = json.load(sys.stdin); assert f['repos'] and f['board']['cards'] and f['next_up']"
       - name: Digest renders from the demo feed
         run: |
