@@ -26,3 +26,8 @@ this list.
 - Seen marks key on timestamps → the hosted demo's time shift must stay fixed per page load, or seen rows come back every refresh.
 - A drag on a link fires a click on release → swallow the click after a drag; a tap must still open the link.
 - An empty repo (no commits yet) answers the commits call with HTTP 409, and a failed fetch keeps the old feed, so one new repo froze the whole feed for 6 days → treat "Git Repository is empty" as no commits; every other error still fails the run.
+
+- New opt-in config keys (auto_label) when unset, null, "" or not a string → feed.json, page and digest must stay byte-identical; test that explicitly (#18)
+- feed.json written before a field existed keeps being served by the stale-data fallback → treat a missing key as the default; the page checks `=== true` (#18)
+- One label can drive several config keys at once (auto_label also in hide_labels or attention_label) → each feature still works; test the overlaps (#18)
+- A new digest line type can grow without limit (many auto merges) → cap its refs with `+N more` and count it toward DIGEST_AWAY and DIGEST_AWAY_TOTAL (#18)
