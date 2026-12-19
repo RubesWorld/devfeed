@@ -2,18 +2,18 @@
 Branch: agent/feat-11-auto-badge · Base: main · Spec: https://github.com/RubesWorld/devfeed/issues/11
 
 ## Done criteria
-- [ ] `auto_label` is a top-level config key with default `null` in `DEFAULTS`, listed in `config.example.json` as `null` and in the README config table. It works with or without a `board` block.
-- [ ] `fetch_repo` sets `"auto": true` on a merge item when the closed PR's REST `labels` include `auto_label`. No extra API calls are made.
-- [ ] `fetch_board` sets `"auto": true` on a card carrying `auto_label`. The label is removed from the card's `labels` chips, the same way `attention_label` is. The badge still shows when the label is also in `hide_labels`.
-- [ ] When `auto_label` is unset, empty or not a string, no item or card gets `auto`, and feed.json is otherwise unchanged.
+- [x] `auto_label` is a top-level config key with default `null` in `DEFAULTS`, listed in `config.example.json` as `null` and in the README config table. It works with or without a `board` block.
+- [x] `fetch_repo` sets `"auto": true` on a merge item when the closed PR's REST `labels` include `auto_label`. No extra API calls are made.
+- [x] `fetch_board` sets `"auto": true` on a card carrying `auto_label`. The label is removed from the card's `labels` chips, the same way `attention_label` is. The badge still shows when the label is also in `hide_labels`.
+- [x] When `auto_label` is unset, empty or not a string, no item or card gets `auto`, and feed.json is otherwise unchanged.
 - [ ] `public/index.html` shows an "auto" badge on merged timeline rows, merged Ship Log rows and board cards where `auto` is true. A missing `auto` key means no badge. The badge text is always the literal "auto", never the configured label name.
-- [ ] `digest_model` puts each repo's in-window auto merges into one away event of kind `auto` holding a ref list (ref + url each). The newest of those merges sets the event's sort position. At most 10 refs are shown, then `+N more`.
-- [ ] The grouped event counts as 1 toward the per-repo (`DIGEST_AWAY`, 10) and total (`DIGEST_AWAY_TOTAL`, 25) away-line caps.
-- [ ] All-clear digest: the summary sentence is unchanged and auto merges still count in its "N merges". Below it come the per-repo auto-merged lines, newest repo first, capped at `DIGEST_AWAY_TOTAL` lines with `+N more in other repos`. With no auto merges, the all-clear email is byte-identical to today's.
-- [ ] Text and HTML renderers both show the grouped line. In HTML every ref is escaped and linked only over https, using the existing `link()`/`chip()` helpers. `TAGS` gains `"auto": ("auto-merged", <colour>)`.
-- [ ] `devfeed.py demo` and `digest --demo` show it. The demo marks storefront `#142` and a new storefront merge `#141`, both within 24h, as auto, plus board card `#150`. `digest --demo` then shows one grouped storefront line with both refs.
-- [ ] Tests cover: label present/absent/unset in fetch parsing (mocked `gh`), chip removal, the `hide_labels` interaction, grouping, the 10-ref cap and `+N more`, cap accounting, the all-clear lines, and an unchanged digest when no item has `auto`.
-- [ ] Checks pass: `python3 -m py_compile devfeed.py && python3 -m unittest discover tests` on Python 3.9.
+- [x] `digest_model` puts each repo's in-window auto merges into one away event of kind `auto` holding a ref list (ref + url each). The newest of those merges sets the event's sort position. At most 10 refs are shown, then `+N more`.
+- [x] The grouped event counts as 1 toward the per-repo (`DIGEST_AWAY`, 10) and total (`DIGEST_AWAY_TOTAL`, 25) away-line caps.
+- [x] All-clear digest: the summary sentence is unchanged and auto merges still count in its "N merges". Below it come the per-repo auto-merged lines, newest repo first, capped at `DIGEST_AWAY_TOTAL` lines with `+N more in other repos`. With no auto merges, the all-clear email is byte-identical to today's.
+- [x] Text and HTML renderers both show the grouped line. In HTML every ref is escaped and linked only over https, using the existing `link()`/`chip()` helpers. `TAGS` gains `"auto": ("auto-merged", <colour>)`.
+- [x] `devfeed.py demo` and `digest --demo` show it. The demo marks storefront `#142` and a new storefront merge `#141`, both within 24h, as auto, plus board card `#150`. `digest --demo` then shows one grouped storefront line with both refs.
+- [x] Tests cover: label present/absent/unset in fetch parsing (mocked `gh`), chip removal, the `hide_labels` interaction, grouping, the 10-ref cap and `+N more`, cap accounting, the all-clear lines, and an unchanged digest when no item has `auto`.
+- [x] Checks pass: `python3 -m py_compile devfeed.py && python3 -m unittest discover tests` on Python 3.9.
 
 ## Edge cases → tests
 - `auto_label` unset / `null` / `""` / non-string → tests/test_auto_label.py::FetchRepoTest.test_label_off_values, FetchBoardTest.test_label_off_values
