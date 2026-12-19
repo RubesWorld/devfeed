@@ -76,5 +76,53 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(colour, 2)
 
 
+INDEX = os.path.join(PUBLIC, "index.html")
+
+
+def index_html():
+    with open(INDEX, encoding="utf-8") as f:
+        return f.read()
+
+
+class IndexTests(unittest.TestCase):
+    def test_index_links_relative(self):
+        html = index_html()
+        head = html[:html.index("</head>")]
+        self.assertIn('<link rel="manifest" href="manifest.json">', head)
+        self.assertIn('<link rel="apple-touch-icon" href="apple-touch-icon.png">', head)
+        self.assertTrue(os.path.isfile(os.path.join(PUBLIC, "apple-touch-icon.png")))
+
+    def test_head_meta_tags(self):
+        head = index_html()
+        head = head[:head.index("</head>")]
+        for tag in (
+            '<meta name="theme-color" content="#0d0d0d">',
+            '<meta name="apple-mobile-web-app-capable" content="yes">',
+            '<meta name="mobile-web-app-capable" content="yes">',
+            '<meta name="apple-mobile-web-app-title" content="Dev Feed">',
+            '<meta name="apple-mobile-web-app-status-bar-style" content="black">',
+        ):
+            self.assertIn(tag, head)
+
+    def test_viewport_unchanged(self):
+        html = index_html()
+        self.assertIn('<meta name="viewport" content="width=device-width, initial-scale=1">', html)
+        self.assertNotIn("viewport-fit", html)
+
+    def test_no_service_worker(self):
+        self.assertNotIn("serviceWorker", index_html())
+
+    def test_render_sets_theme_color(self):
+        html = index_html()
+        start = html.index("function render() {")
+        end = html.index("function setView(")
+        body = html[start:end]
+        early = body.index("if (!feed) return;")
+        before = body[:early]
+        self.assertIn("theme-color", before)
+        self.assertIn("#0d0d0d", before)
+        self.assertIn("#f7f4ee", before)
+
+
 if __name__ == "__main__":
     unittest.main()
