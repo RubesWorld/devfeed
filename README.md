@@ -182,7 +182,9 @@ Reach the page from your phone (see `bind` above), then add it to the home scree
 
 Android Chrome only installs it as a full-screen app from **HTTPS**, for example
 `tailscale serve` in front of the default `127.0.0.1` bind. Over plain http it makes a
-shortcut that opens with a URL bar.
+shortcut that opens with a URL bar. Swipe moves only work over plain http for now:
+behind an HTTPS proxy the server refuses them (the page's origin is `https://`), so
+the installed app is read-only there.
 
 ## Digest
 

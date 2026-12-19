@@ -1055,8 +1055,8 @@ function render() {
   document.getElementById('btn-shiplog').className = view === 'shiplog' ? 'on' : '';
   document.getElementById('date').textContent =
     new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  document.querySelector('meta[name="theme-color"]')
-    .setAttribute('content', view === 'shiplog' ? '#f7f4ee' : '#0d0d0d');
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute('content', view === 'shiplog' ? '#f7f4ee' : '#0d0d0d');
   const root = document.getElementById('view-root');
   root.replaceChildren();
   if (!feed) return;
