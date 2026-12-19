@@ -94,10 +94,18 @@ def gh_bin():
     return found
 
 
+class EmptyRepo(RuntimeError):
+    """GitHub answers 409 "Git Repository is empty." for a repo with no commits
+    yet. That is a fact about the repo, not a failed fetch."""
+
+
 def gh(*args, parse=True):
     r = subprocess.run([gh_bin(), *args], capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(args[:2])}: {r.stderr.strip()[:200]}")
+        msg = f"gh {' '.join(args[:2])}: {r.stderr.strip()[:200]}"
+        if "Git Repository is empty" in r.stderr:
+            raise EmptyRepo(msg)
+        raise RuntimeError(msg)
     return json.loads(r.stdout) if parse else r.stdout
 
 
@@ -106,7 +114,12 @@ def utc_cutoff(days):
 
 
 def fetch_repo(repo, since):
-    commits = gh("api", f"repos/{repo}/commits?per_page=60")
+    # A freshly created repo has no commits, and GitHub says so with a 409.
+    # Raising here would fail the whole run and freeze every other repo's feed.
+    try:
+        commits = gh("api", f"repos/{repo}/commits?per_page=60")
+    except EmptyRepo:
+        commits = []
     pulls = gh("api", f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=20")
 
     merges = []
