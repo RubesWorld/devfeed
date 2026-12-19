@@ -32,7 +32,7 @@ jobs:
       - name: Build the demo site
         run: |
           mkdir site
-          cp public/index.html site/
+          cp public/index.html public/manifest.json public/*.png site/
           python -c "import json, devfeed; json.dump(devfeed.demo_feed(), open('site/feed.json', 'w'))"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
