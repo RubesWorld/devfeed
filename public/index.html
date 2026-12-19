@@ -208,6 +208,7 @@
   .logitem:hover .ltitle { text-decoration: underline; }
   .logitem .ltitle { font-family: Georgia, 'Times New Roman', serif; font-size: 15.5px; min-width: 0; overflow-wrap: anywhere; }
   .logitem .ltitle em { color: var(--l-ink2); }
+  .logitem .lauto { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid #1f7a1f; color: #1f7a1f; }
   .logitem .lref { margin-left: auto; flex: none; font-size: 11.5px; color: var(--l-ink2); }
   .logitem .ltime { flex: none; font-size: 11.5px; color: var(--l-muted); width: 58px; text-align: right; }
   .quietday { font-size: 13.5px; color: var(--l-muted); font-style: italic; padding: 6px 2px; }
@@ -763,6 +764,7 @@ function boardSection() {
     if (countOnly.includes(c.status)) continue;
     const flags = [];
     if (c.needs_human) flags.push(['needs you', 'bad']);
+    if (c.auto === true) flags.push(['auto', 'ok']);
     const age = c.since ? days(c.since) : 0;
     if (active.includes(c.status) && age >= STUCK_CARD_DAYS)
       flags.push(['stuck ' + age + 'd', 'warn']);
@@ -942,6 +944,7 @@ function renderFeed(root) {
       const pname = el('span', null, it.repo.display);
       pname.style.color = color; pname.style.fontWeight = '500';
       meta.append(pname, el('span', 'verb', it.type === 'merge' ? 'merged' : 'pushed to main'));
+      if (it.type === 'merge' && it.auto === true) meta.appendChild(el('span', 'flag mono ok', 'auto'));
       body.appendChild(meta);
       a.appendChild(body);
       if (it.type === 'merge') {
@@ -1021,6 +1024,7 @@ function renderShipLog(root) {
           t.appendChild(em);
         }
         a.appendChild(t);
+        if (it.type === 'merge' && it.auto === true) a.appendChild(el('span', 'lauto mono', 'auto'));
         a.appendChild(el('span', 'lref mono', it.ref));
         a.appendChild(el('span', 'ltime mono', clock(it.ts)));
         list.appendChild(a);
