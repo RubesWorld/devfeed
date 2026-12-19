@@ -25,3 +25,4 @@ this list.
 - The page can be minutes stale when a card is swiped → the server re-reads the card and refuses unless it's still in the column the page saw.
 - Seen marks key on timestamps → the hosted demo's time shift must stay fixed per page load, or seen rows come back every refresh.
 - A drag on a link fires a click on release → swallow the click after a drag; a tap must still open the link.
+- An empty repo (no commits yet) answers the commits call with HTTP 409, and a failed fetch keeps the old feed, so one new repo froze the whole feed for 6 days → treat "Git Repository is empty" as no commits; every other error still fails the run.

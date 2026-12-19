@@ -78,6 +78,7 @@ for macOS, a systemd unit for Linux, and a cron line if you'd rather serve
 | `ignore_branches` | `[]` | Branch names that aren't work in progress. |
 | `repos` | `[]` | Per-repo overrides: `display` name, colour `slot` (1–8) and `pin: true` to show it even when quiet. |
 | `board` | `null` | A GitHub Projects board, see below. |
+| `auto_label` | `null` | A label (exact, case-sensitive) that marks work the agent handled on its own. Merged PRs and board cards carrying it get an "auto" badge. Works without a `board`. |
 | `digest` | — | Email settings for `devfeed.py digest`, see below. |
 
 ### Project board
@@ -102,6 +103,9 @@ card at the top, marked "needs you". To keep a noisy label off the cards, list i
 ```json
 "board": { "owner": "you", "number": 1, "attention_label": "blocked", "hide_labels": ["good first issue"] }
 ```
+
+A card carrying the top-level `auto_label` shows an "auto" badge after "needs you" and
+the label itself isn't repeated as a chip, even if it's also in `hide_labels`.
 
 Only issues are shown; draft notes and PR cards on the board are skipped.
 
@@ -193,7 +197,10 @@ repo with activity in the last `active_days` (or something waiting on you), wher
 left off and everything waiting on you (PRs to fix, merge or review, and cards that need
 you), or Next up's card when nothing is waiting, each with a tappable link. Repos with
 nothing waiting share one "Also active" line. Then "while you were away": merges, new
-PRs and board moves since the last digest. If nothing needs you, the email is one line.
+PRs and board moves since the last digest. With `auto_label` set, a repo's auto merges
+collapse into one "auto-merged #12, #11" line (up to 10 refs, then "+N more") that counts
+as a single away line. If nothing needs you, the email is one summary line (its merge
+count includes auto merges), followed by those per-repo auto-merged lines when there are any.
 
 The email is HTML styled like the page's dark Feed view (tables and inline styles, no
 images or remote fonts), with a plain-text version for mail apps that prefer it.

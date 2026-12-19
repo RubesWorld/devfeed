@@ -509,5 +509,111 @@ class Command(unittest.TestCase):
         self.assertEqual(os.listdir(self.dir.name), [])
 
 
+def auto_item(n, hours, repo_name=R):
+    i = item("merge", f"#{n}", hours)
+    i["url"] = f"https://github.com/{repo_name}/pull/{n}"
+    i["auto"] = True
+    return i
+
+
+class AutoTest(unittest.TestCase):
+    def model(self, f):
+        return devfeed.digest_model(f, SINCE, NOW)
+
+    def waiting(self):
+        return [pr(900, hours=100)]      # waiting, but opened before the window
+
+    def test_no_auto_items_unchanged(self):
+        f = feed([repo(items=[item("merge", "#1", 3), item("merge", "#2", 4)], prs=self.waiting())])
+        before = render(f)
+        for r in f["repos"]:
+            for i in r["items"]:
+                i["auto"] = False      # present but not true: still manual
+        self.assertEqual(render(f), before)
+        self.assertIn("merged #1 merge #1", before[1])
+
+    def test_missing_auto_key_is_manual(self):
+        m = self.model(feed([repo(items=[item("merge", "#1", 3)], prs=self.waiting())]))
+        self.assertEqual([e["kind"] for e in m["away"][0]["events"]], ["merged"])
+
+    def test_single_auto_merge_grouped(self):
+        m = self.model(feed([repo(items=[auto_item(5, 3)], prs=self.waiting())]))
+        (e,) = m["away"][0]["events"]
+        self.assertEqual(e["kind"], "auto")
+        self.assertEqual(e["refs"], [{"ref": "#5", "url": f"https://github.com/{R}/pull/5"}])
+        self.assertEqual(e["more"], 0)
+        _, body = render(feed([repo(items=[auto_item(5, 3)], prs=self.waiting())]))
+        self.assertIn("App · auto-merged #5\n", body)
+
+    def test_ref_cap_and_more(self):
+        items = [auto_item(n, n) for n in range(1, 13)]      # #1 is newest
+        m = self.model(feed([repo(items=items, prs=self.waiting())]))
+        (e,) = m["away"][0]["events"]
+        self.assertEqual([r["ref"] for r in e["refs"]], [f"#{n}" for n in range(1, 11)])
+        self.assertEqual(e["more"], 2)
+        self.assertIn("auto-merged #1, #2, #3, #4, #5, #6, #7, #8, #9, #10 +2 more",
+                      render(feed([repo(items=items, prs=self.waiting())]))[1])
+
+    def test_mixed_auto_and_manual_ordered_by_ts(self):
+        items = [item("merge", "#1", 2), auto_item(2, 3), auto_item(3, 6), item("merge", "#4", 8)]
+        m = self.model(feed([repo(items=items, prs=self.waiting())]))
+        events = m["away"][0]["events"]
+        self.assertEqual([e["kind"] for e in events], ["merged", "auto", "merged"])
+        self.assertEqual([r["ref"] for r in events[1]["refs"]], ["#2", "#3"])
+
+    def test_group_counts_as_one_line(self):
+        # 12 manual events fill the per-repo cap of 10; 30 auto merges are one line.
+        items = [item("merge", f"#{n}", 1 + n / 100) for n in range(1, 12)]
+        items += [auto_item(100 + n, 5) for n in range(30)]
+        m = self.model(feed([repo(items=items, prs=self.waiting())]))
+        a = m["away"][0]
+        self.assertEqual(len(a["events"]), 10)
+        self.assertEqual(a["more"], 2)             # 11 manual + 1 group = 12, 10 shown
+        few = [item("merge", f"#{n}", 1 + n / 100) for n in range(1, 9)] + \
+              [auto_item(100 + n, 5) for n in range(30)]
+        m = self.model(feed([repo(items=few, prs=self.waiting())]))
+        self.assertEqual(len(m["away"][0]["events"]), 9)
+        self.assertEqual(m["away"][0]["more"], 0)
+
+    def test_total_cap_counts_group_once(self):
+        repos = [repo(f"me/r{n}", f"R{n}", items=[auto_item(1, (n + 1) / 2, f"me/r{n}")], prs=[])
+                 for n in range(30)]
+        repos[0]["open_prs"] = self.waiting()
+        m = self.model(feed(repos))
+        self.assertEqual(len(m["away"]), 25)
+        self.assertEqual(m["more_away"], 5)
+
+    def test_all_clear_lines(self):
+        repos = [repo(f"me/r{n}", f"R{n}", items=[auto_item(n + 1, (n + 1) / 2, f"me/r{n}"),
+                                                   item("merge", "#99", 20)])
+                 for n in range(27)]
+        subject, body = render(feed(repos))
+        lines = body.splitlines()
+        self.assertIn("all clear", subject)
+        self.assertEqual(lines[0], "Nothing needs you. Since Mon 19 Oct 07:30: 54 merges, 0 new PRs, 0 board moves.")
+        self.assertEqual(lines[1], "R0 · auto-merged #1")      # newest repo first
+        self.assertEqual(lines[25], "R24 · auto-merged #25")
+        self.assertEqual(lines[26], "+2 more in other repos")
+        self.assertEqual(len(lines), 27)
+
+    def test_all_clear_unchanged_without_auto(self):
+        f = feed([repo(items=[item("merge", "#1", 3)])])
+        self.assertEqual(render(f)[1],
+                         "Nothing needs you. Since Mon 19 Oct 07:30: 1 merge, 0 new PRs, 0 board moves.\n")
+
+    def test_demo_digest_grouped_line(self):
+        f = devfeed.demo_feed()
+        end = devfeed.parse_ts(f["generated_at"])
+        _, body = devfeed.render_digest(f, end - timedelta(hours=24), end)
+        self.assertIn("Storefront · auto-merged #142, #141\n", body)
+        self.assertNotIn("merged #142", body.replace("auto-merged #142", ""))
+
+    def test_moves_have_no_auto_marker(self):
+        m = self.model(feed([repo(prs=self.waiting())], cards=[card(7, hours=2)]))
+        moved = [e for e in m["away"][0]["events"] if e["kind"] == "moved"]
+        self.assertEqual(len(moved), 1)
+        self.assertNotIn("auto", moved[0])
+
+
 if __name__ == "__main__":
     unittest.main()
