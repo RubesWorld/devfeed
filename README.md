@@ -78,6 +78,7 @@ for macOS, a systemd unit for Linux, and a cron line if you'd rather serve
 | `ignore_branches` | `[]` | Branch names that aren't work in progress. |
 | `repos` | `[]` | Per-repo overrides: `display` name, colour `slot` (1–8) and `pin: true` to show it even when quiet. |
 | `board` | `null` | A GitHub Projects board, see below. |
+| `auto_label` | `null` | A label (exact, case-sensitive) that marks work the agent handled on its own. Merged PRs and board cards carrying it get an "auto" badge. Works without a `board`. |
 | `digest` | — | Email settings for `devfeed.py digest`, see below. |
 
 ### Project board
@@ -102,6 +103,9 @@ card at the top, marked "needs you". To keep a noisy label off the cards, list i
 ```json
 "board": { "owner": "you", "number": 1, "attention_label": "blocked", "hide_labels": ["good first issue"] }
 ```
+
+A card carrying the top-level `auto_label` shows an "auto" badge after "needs you" and
+the label itself isn't repeated as a chip, even if it's also in `hide_labels`.
 
 Only issues are shown; draft notes and PR cards on the board are skipped.
 

@@ -60,6 +60,7 @@ DEFAULTS = {
     "hide": [],
     "ignore_branches": [],
     "board": None,
+    "auto_label": None,
     "repos": [],
 }
 
@@ -113,7 +114,13 @@ def utc_cutoff(days):
     return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def fetch_repo(repo, since):
+def auto_name(auto_label):
+    """The configured auto label, or None when unset, empty or not a string."""
+    return auto_label if isinstance(auto_label, str) and auto_label else None
+
+
+def fetch_repo(repo, since, auto_label=None):
+    auto_label = auto_name(auto_label)
     # A freshly created repo has no commits, and GitHub says so with a 409.
     # Raising here would fail the whole run and freeze every other repo's feed.
     try:
@@ -133,13 +140,16 @@ def fetch_repo(repo, since):
             continue
         merged_prs.add(pr["number"])
         merged_titles.add(pr["title"].strip())
-        merges.append({
+        merge = {
             "type": "merge",
             "title": pr["title"],
             "ref": f"#{pr['number']}",
             "ts": ts,
             "url": pr["html_url"],
-        })
+        }
+        if auto_label and any(l.get("name") == auto_label for l in pr.get("labels") or []):
+            merge["auto"] = True
+        merges.append(merge)
 
     pushes = []
     commit_ts = []
@@ -279,7 +289,7 @@ query($owner: String!, $number: Int!, $after: String) {
 """
 
 
-def fetch_board(board):
+def fetch_board(board, auto_label=None):
     """A GitHub Projects board: every card not Done, plus cards Done in the last
     week. `since` is when the card moved into its current column, which is what
     "moved since you last looked" and "stuck in progress" are measured from."""
@@ -303,6 +313,7 @@ def fetch_board(board):
     done = board.get("done_column", "Done")
     attention = board.get("attention_label", "needs-human")
     hidden_labels = set(board.get("hide_labels", []))
+    auto_label = auto_name(auto_label)
     columns = [o["name"] for o in (project.get("field") or {}).get("options", [])
                if o["name"] != done]
     cutoff = utc_cutoff(BOARD_DONE_DAYS)
@@ -321,7 +332,7 @@ def fetch_board(board):
         touches = parse_paths(section(body, nu.get("touches_heading", "Touches")))
         listed = bool(touches)
         touches = touches or mentioned_paths(body)
-        cards.append({
+        card = {
             "title": c["title"].strip(),
             "url": c["url"],
             "item": item["id"],      # the board item, for POST /api/advance
@@ -331,10 +342,12 @@ def fetch_board(board):
             "since": since,
             "closed": c["state"] != "OPEN",
             "needs_human": any(l["name"] == attention for l in labels),
-            # The card's own labels, in GitHub's colours. The attention label
-            # is shown as "needs you" instead, so it isn't repeated here.
+            # The card's own labels, in GitHub's colours. The attention and auto
+            # labels are shown as "needs you" / "auto" instead, so they aren't
+            # repeated here.
             "labels": [{"name": l["name"], "color": l["color"]} for l in labels
-                       if l["name"] != attention and l["name"] not in hidden_labels],
+                       if l["name"] != attention and l["name"] != auto_label
+                       and l["name"] not in hidden_labels],
             # From the issue body, for next_up(): which cards this one builds on,
             # and which files it changes.
             "depends_on": parse_refs(section(body, nu.get("depends_heading", "Depends on")), repo),
@@ -343,7 +356,10 @@ def fetch_board(board):
             "held": any(l["name"] == attention or held_label(l["name"], nu) for l in labels),
             "size": next((l["name"][len(nu.get("size_prefix", "size:")):] for l in labels
                           if l["name"].startswith(nu.get("size_prefix", "size:"))), None),
-        })
+        }
+        if auto_label and any(l["name"] == auto_label for l in labels):
+            card["auto"] = True
+        cards.append(card)
     return {
         "title": board.get("title") or project["title"],
         "url": project["url"],
@@ -560,7 +576,7 @@ def collect(cfg):
 
     repos_out = []
     for r in discover(cfg):
-        items, commit_ts = fetch_repo(r["repo"], since)
+        items, commit_ts = fetch_repo(r["repo"], since, cfg.get("auto_label"))
         open_prs, branches = fetch_open_work(r["repo"], ignored)
         repos_out.append({
             "repo": r["repo"],
@@ -580,7 +596,7 @@ def collect(cfg):
         "spark_days": cfg["spark_days"],
         "days": cfg["days"],
         "repos": repos_out,
-        "board": fetch_board(cfg["board"]) if cfg.get("board") else None,
+        "board": fetch_board(cfg["board"], cfg.get("auto_label")) if cfg.get("board") else None,
     }
     if feed["board"]:
         feed["next_up"] = next_up(feed["board"], cfg["board"])
