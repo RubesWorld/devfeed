@@ -183,7 +183,10 @@ repo with activity in the last `active_days` (or something waiting on you), wher
 left off and everything waiting on you (PRs to fix, merge or review, and cards that need
 you), or Next up's card when nothing is waiting, each with a tappable link. Repos with
 nothing waiting share one "Also active" line. Then "while you were away": merges, new
-PRs and board moves since the last digest. If nothing needs you, the email is one line.
+PRs and board moves since the last digest. With `auto_label` set, a repo's auto merges
+collapse into one "auto-merged #12, #11" line (up to 10 refs, then "+N more") that counts
+as a single away line. If nothing needs you, the email is one summary line (its merge
+count includes auto merges), followed by those per-repo auto-merged lines when there are any.
 
 The email is HTML styled like the page's dark Feed view (tables and inline styles, no
 images or remote fonts), with a plain-text version for mail apps that prefer it.

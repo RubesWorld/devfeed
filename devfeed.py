@@ -716,6 +716,7 @@ DIGEST_WAITING = 5        # waiting items shown per repo
 DIGEST_AWAY = 10          # "while you were away" items shown per repo
 DIGEST_REPOS = 15
 DIGEST_AWAY_TOTAL = 25    # "while you were away" lines across all repos
+DIGEST_AUTO_REFS = 10     # refs listed on a repo's auto-merged line
 
 
 def parse_ts(s):
@@ -764,16 +765,30 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
             blocks[name] = {"repo": r, "waiting": [], "away": []}
         return blocks[name]
 
+    def head(r):
+        return {"repo": r["repo"], "display": r["display"], "slot": r.get("slot") or SLOTS,
+                "url": f"https://github.com/{r['repo']}"}
+
     counts = {"merge": 0, "pr": 0, "move": 0}
     for r in feed["repos"]:
         b = block(r["repo"])
+        autos = []
         for p in r["open_prs"]:
             if not p["draft"]:
                 b["waiting"].append(row(pr_verb(p), p["ref"], p["title"], p["url"]))
         for i in r["items"]:
             if i["type"] == "merge" and in_window(i["ts"]):
-                b["away"].append((i["ts"], row("merged", i["ref"], i["title"], i["url"])))
                 counts["merge"] += 1
+                if i.get("auto") is True:
+                    autos.append((i["ts"], {"ref": i["ref"], "url": i["url"]}))
+                else:
+                    b["away"].append((i["ts"], row("merged", i["ref"], i["title"], i["url"])))
+        if autos:
+            # One line per repo: the newest auto merge sets where it sorts.
+            autos.sort(key=lambda a: a[0], reverse=True)
+            b["away"].append((autos[0][0], {
+                "kind": "auto", "refs": [a[1] for a in autos[:DIGEST_AUTO_REFS]],
+                "more": max(len(autos) - DIGEST_AUTO_REFS, 0)}))
         for p in r["open_prs"]:
             if in_window(p.get("opened")):
                 b["away"].append((p["opened"], row("new PR", p["ref"], p["title"], p["url"])))
@@ -793,6 +808,7 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
         "day": day, "since": local_time(since), "stale_hours": stale_hours,
         "waiting_total": waiting_total, "summary": None,
         "repos": [], "more_repos": 0, "quiet": [], "more_quiet": 0, "away": [],
+        "auto": [], "more_auto": 0,
     }
     if not waiting_total:
         if any(counts.values()):
@@ -802,14 +818,15 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
             model["summary"] = f"Nothing needs you. Since {model['since']}: {', '.join(parts)}."
         else:
             model["summary"] = f"Nothing needs you, and nothing changed since {model['since']}."
+        # The all-clear email lists only what handled itself: one line per repo.
+        grouped = [(e_ts, b, e) for b in blocks.values() for e_ts, e in b["away"] if e["kind"] == "auto"]
+        grouped.sort(key=lambda g: g[0], reverse=True)
+        model["auto"] = [{**head(b["repo"]), "event": e} for _, b, e in grouped[:DIGEST_AWAY_TOTAL]]
+        model["more_auto"] = max(len(grouped) - DIGEST_AWAY_TOTAL, 0)
         return model
 
     def recent(b):
         return b["repo"]["last_activity"] or ""
-
-    def head(r):
-        return {"repo": r["repo"], "display": r["display"], "slot": r.get("slot") or SLOTS,
-                "url": f"https://github.com/{r['repo']}"}
 
     active = [b for b in blocks.values() if b["waiting"]
               or (b["repo"]["last_activity"] and parse_ts(b["repo"]["last_activity"]) >= active_cutoff)]
@@ -852,6 +869,9 @@ def digest_model(feed, since, now, active_days=7, stale_hours=None):
 
 
 def away_text(e):
+    if e["kind"] == "auto":
+        more = f" +{e['more']} more" if e["more"] else ""
+        return f"auto-merged {', '.join(r['ref'] for r in e['refs'])}{more}"
     if e["kind"] == "moved":
         return f"{e['ref']} → {e['title']}"
     return f"{e['kind']} {e['ref']} {e['title']}"
@@ -867,7 +887,11 @@ def render_digest(feed, since, now, active_days=7, stale_hours=None):
     lines = [f"Couldn't refresh from GitHub; this is {stale_hours}h old."] \
         if stale_hours is not None else []
     if m["summary"]:
-        return m["subject"], "\n".join(lines + [m["summary"]]) + "\n"
+        lines.append(m["summary"])
+        lines += [f"{a['display']} · {away_text(a['event'])}" for a in m["auto"]]
+        if m["more_auto"]:
+            lines.append(f"+{m['more_auto']} more in other repos")
+        return m["subject"], "\n".join(lines) + "\n"
     if lines:
         lines.append("")
     for r in m["repos"]:
@@ -912,7 +936,8 @@ MONO = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace"
 CHIP_MONO = "'IBM Plex Mono',Menlo,monospace"   # short: chips repeat on every row
 TAGS = {"review": ("review", NEW), "fix": ("fix", CRITICAL), "merge": ("merge", GOOD),
         "issue": ("needs you", WARN), "build": ("build next", MUTED),
-        "merged": ("merged", GOOD), "new PR": ("new PR", NEW), "moved": ("moved", MUTED)}
+        "merged": ("merged", GOOD), "new PR": ("new PR", NEW), "moved": ("moved", MUTED),
+        "auto": ("auto-merged", GOOD)}
 TABLE = 'width="100%" cellpadding="0" cellspacing="0" role="presentation"'
 
 
@@ -1011,12 +1036,28 @@ def render_digest_html(feed, since, now, active_days=7, stale_hours=None, page_u
         add(section("Also active"))
         add(f'<tr><td style="padding:0 0 12px;font-size:14px;color:{INK2}">{names}{more}</td></tr>')
 
+    def auto_line(a, e):
+        name = f'<b>{link(a["display"], a["url"], slot_color(a["slot"]))}</b>'
+        refs = ", ".join(link(r["ref"], r["url"], INK2) for r in e["refs"])
+        more = f' <span style="color:{MUTED}">+{e["more"]} more</span>' if e["more"] else ""
+        return f"{name} {tag('auto')} {refs}{more}"
+
+    if m["summary"] and m["auto"]:
+        add(section("Auto-merged"))
+        lines = [auto_line(a, a["event"]) for a in m["auto"]]
+        if m["more_auto"]:
+            lines.append(f'<span style="color:{MUTED}">+{m["more_auto"]} more in other repos</span>')
+        add("".join(f'<tr><td style="padding:4px 0;font-size:13px;color:{INK2}">{x}</td></tr>' for x in lines))
+
     if not m["summary"]:
         add(section(f"While you were away · since {escape(m['since'])}"))
         lines = []
         for a in m["away"]:
             name = f'<b>{link(a["display"], a["url"], slot_color(a["slot"]))}</b>'
             for e in a["events"]:
+                if e["kind"] == "auto":
+                    lines.append(auto_line(a, e))
+                    continue
                 text = f"{e['ref']} → {e['title']}" if e["kind"] == "moved" else f"{e['ref']} {e['title']}"
                 lines.append(f"{name} {tag(e['kind'])} {link(text, e['url'], INK2)}")
             if a["more"]:

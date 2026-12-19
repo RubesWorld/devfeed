@@ -14,8 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import devfeed  # noqa: E402
-from test_digest import (GOOD, NOW, PW, SETTINGS, R, card, cfg_with, feed, pr,  # noqa: E402
-                         repo)
+from test_digest import (GOOD, NOW, PW, SETTINGS, R, auto_item, card, cfg_with,  # noqa: E402
+                         feed, item, pr, repo)
 
 os.environ["TZ"] = "UTC"
 time.tzset()
@@ -209,6 +209,43 @@ class Command(unittest.TestCase):
             devfeed.digest_page_url(cfg_with({**GOOD, "page_url": "ftp://x"}))
         self.assertIn("digest.page_url", str(e.exception.code))
         self.assertIsNone(devfeed.digest_page_url(cfg_with(GOOD)))
+
+
+class AutoHtmlTest(unittest.TestCase):
+    def auto(self, n, url=None, hours=3):
+        i = auto_item(n, hours)
+        if url:
+            i["url"] = url
+        return i
+
+    def test_grouped_line_in_away_section(self):
+        h = html(feed([repo(items=[self.auto(5), self.auto(4, hours=4)], prs=[pr(900)])]))
+        self.assertIn('auto-merged</span>', h)
+        self.assertIn(f'href="https://github.com/{R}/pull/5"', h)
+        self.assertLess(h.index(">#5</a>"), h.index(">#4</a>"))
+
+    def test_all_clear_lines(self):
+        h = html(feed([repo(items=[self.auto(5)])]))
+        self.assertIn("all clear", h)
+        self.assertIn("Auto-merged", h)
+        self.assertIn(">#5</a>", h)
+        many = [repo(f"me/r{n}", f"R{n}", items=[auto_item(1, (n + 1) / 2, f"me/r{n}")]) for n in range(27)]
+        self.assertIn("+2 more in other repos", html(feed(many)))
+
+    def test_all_clear_unchanged_without_auto(self):
+        h = html(feed([repo(items=[item("merge", "#1", 3)])]))
+        self.assertNotIn("Auto-merged", h)
+        self.assertNotIn("auto-merged", h)
+
+    def test_refs_escaped_and_https_only(self):
+        evil = self.auto(1, url="javascript:alert(1)")
+        evil["ref"] = '<b>"x"</b>'
+        ok = self.auto(2, url="http://example.com/x", hours=4)
+        h = html(feed([repo(items=[evil, ok], prs=[pr(900)])]))
+        self.assertNotIn('<b>"x"', h)
+        self.assertIn("&lt;b&gt;&quot;x&quot;&lt;/b&gt;", h)
+        self.assertNotIn("javascript:", h)
+        self.assertNotIn("http://example.com", h)
 
 
 if __name__ == "__main__":
