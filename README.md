@@ -172,6 +172,18 @@ move. Moves need `devfeed.py serve` (a plain static server can't write; use
 `gh auth refresh -s project`. The server re-checks every move against GitHub: the
 card is on this board, still in that column, open and not held.
 
+## On your phone
+
+Reach the page from your phone (see `bind` above), then add it to the home screen:
+
+- **iOS (Safari):** Share → Add to Home Screen. It opens full-screen with the ◆ icon.
+  iOS may keep showing an old icon until you remove and re-add it.
+- **Android (Chrome):** menu → Install app (or Add to Home screen).
+
+Android Chrome only installs it as a full-screen app from **HTTPS**, for example
+`tailscale serve` in front of the default `127.0.0.1` bind. Over plain http it makes a
+shortcut that opens with a URL bar.
+
 ## Digest
 
 `python3 devfeed.py digest` collects once and emails a short re-entry note: for each
