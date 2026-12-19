@@ -6,7 +6,9 @@ on:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # 24.04, not latest: 26.04 images have no Python 3.9, and 3.9 is what
+    # macOS ships as /usr/bin/python3, the interpreter devfeed runs on.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python: ["3.9", "3.13"]
