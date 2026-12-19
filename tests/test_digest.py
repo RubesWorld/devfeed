@@ -601,6 +601,13 @@ class AutoTest(unittest.TestCase):
         self.assertEqual(render(f)[1],
                          "Nothing needs you. Since Mon 19 Oct 07:30: 1 merge, 0 new PRs, 0 board moves.\n")
 
+    def test_demo_digest_grouped_line(self):
+        f = devfeed.demo_feed()
+        end = devfeed.parse_ts(f["generated_at"])
+        _, body = devfeed.render_digest(f, end - timedelta(hours=24), end)
+        self.assertIn("Storefront · auto-merged #142, #141\n", body)
+        self.assertNotIn("merged #142", body.replace("auto-merged #142", ""))
+
     def test_moves_have_no_auto_marker(self):
         m = self.model(feed([repo(prs=self.waiting())], cards=[card(7, hours=2)]))
         moved = [e for e in m["away"][0]["events"] if e["kind"] == "moved"]

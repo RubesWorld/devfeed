@@ -104,6 +104,28 @@ class FetchBoardTest(unittest.TestCase):
         self.assertNotIn("auto", got["#2"])
 
 
+class DemoTest(unittest.TestCase):
+    def test_demo_marks_auto(self):
+        f = devfeed.demo_feed()
+        merges = {i["ref"]: i for r in f["repos"] if r["repo"] == "acme/storefront"
+                  for i in r["items"] if i["type"] == "merge"}
+        self.assertTrue(merges["#142"]["auto"])
+        self.assertTrue(merges["#141"]["auto"])
+        self.assertNotIn("auto", merges["#139"])
+        cards = {c["ref"]: c for c in f["board"]["cards"]}
+        self.assertTrue(cards["#150"]["auto"])
+        self.assertNotIn("factory:auto", [l["name"] for l in cards["#150"]["labels"]])
+        self.assertEqual([c["ref"] for c in f["board"]["cards"] if c.get("auto")], ["#150"])
+
+    def test_demo_merges_within_a_day(self):
+        f = devfeed.demo_feed()
+        end = devfeed.parse_ts(f["generated_at"])
+        for r in f["repos"]:
+            for i in r["items"]:
+                if i.get("auto"):
+                    self.assertLess(end - devfeed.parse_ts(i["ts"]), devfeed.timedelta(hours=24))
+
+
 class CollectTest(unittest.TestCase):
     def test_collect_passes_label_without_board(self):
         import tempfile

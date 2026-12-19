@@ -620,6 +620,10 @@ def collect_safely(cfg):
         return False
 
 
+DEMO_AUTO_LABEL = "factory:auto"
+DEMO_AUTO_MERGES = {("acme/storefront", "#142"), ("acme/storefront", "#141")}
+
+
 def demo_feed():
     """A made-up feed with timestamps relative to now, for trying the page
     (and taking screenshots) without a GitHub account."""
@@ -636,6 +640,7 @@ def demo_feed():
         ("acme/storefront", "Storefront", 1, [
             ("merge", "Checkout: remember the last shipping address", "#142", 2),
             ("push", "Tighten the cart drawer on small screens", "a1c9e02", 5),
+            ("merge", "Order confirmation emails in plain text", "#141", 6),
             ("merge", "Stripe webhooks retry with backoff", "#139", 26),
             ("push", "Seed data for the holiday collection", "77de1b4", 50),
         ], [("Product reviews with photos", "#145", 30, "PENDING", None)],
@@ -657,6 +662,9 @@ def demo_feed():
     repos = []
     for repo, display, slot, items, prs, branches in projects:
         its = [item(k, t, r, h, repo) for k, t, r, h in items]
+        for it in its:
+            if (repo, it["ref"]) in DEMO_AUTO_MERGES:
+                it["auto"] = True
         open_prs = [{"title": t, "ref": r, "url": f"https://github.com/{repo}/pull/{r[1:]}",
                      "branch": "feat/" + r[1:], "draft": False, "opened": ago(h), "ts": ago(h / 2),
                      "review": rv, "checks": ck} for t, r, h, ck, rv in prs]
@@ -678,7 +686,7 @@ def demo_feed():
     }
     cards = [
         ("Gift cards at checkout", "acme/storefront", "#150", "In Progress", 90, False,
-         [feature, ("size:m", grey), ("payments", "fbca04")]),
+         [feature, ("size:m", grey), ("payments", "fbca04"), (DEMO_AUTO_LABEL, "0e8a16")]),
         ("Saved payment methods", "acme/storefront", "#151", "Ready", 20, False,
          [feature, ("size:s", grey), ("payments", "fbca04")]),
         ("One-click reorder", "acme/storefront", "#152", "Inbox", 60, False, [feature]),
@@ -701,7 +709,10 @@ def demo_feed():
                         "item": f"demo-{r.split('/')[1]}-{n[1:]}",
                         "ref": n, "status": st, "since": ago(h), "closed": st == "Done",
                         "needs_human": nh,
-                        "labels": [{"name": ln, "color": lc} for ln, lc in labels],
+                        # Like fetch_board: the auto label becomes the badge, not a chip.
+                        "labels": [{"name": ln, "color": lc} for ln, lc in labels
+                                   if ln != DEMO_AUTO_LABEL],
+                        **({"auto": True} if any(ln == DEMO_AUTO_LABEL for ln, _ in labels) else {}),
                         "depends_on": structure.get(n, ([], []))[0],
                         "touches": structure.get(n, ([], []))[1],
                         "touches_listed": n in structure, "held": nh,
